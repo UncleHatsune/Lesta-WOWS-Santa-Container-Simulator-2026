@@ -6,7 +6,7 @@
 
 ## 直接使用
 
-双击打开 [圣诞补给箱模拟器.html](Lesta-WOWS-Santa-Container-Simulator-2026.html) 即可，无需安装、联网、登录。
+双击打开 [圣诞补给箱模拟器.html](https://unclehatsune.github.io/Lesta-WOWS-Santa-Container-Simulator-2026/Lesta-WOWS-Santa-Container-Simulator-2026.html) 即可，无需安装、联网、登录。
 
 - 圣诞老人袋：1,500 金币/个，20 个 22,500 金币；附赠奖池有 10% 概率掉落雪景球。
 - 每个补给箱连续 9 箱未抽中对应船池时，第 10 箱保底；船池抽空后按池补偿 1,250 / 2,000 钢铁。
