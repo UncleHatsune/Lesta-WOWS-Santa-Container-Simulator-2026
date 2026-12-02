@@ -27,6 +27,7 @@
   --ice: #7ac9df;
   --ice-bright: #bce9f2;
   --ice-soft: rgba(122, 201, 223, 0.12);
+  --ring-new: #eef7fa;
   --red: #d87363;
   --red-soft: rgba(216, 115, 99, 0.12);
   --green: #74c39b;
@@ -2043,6 +2044,7 @@ select {
 
 .owned-ring {
   --percent: 0;
+  --percent-new: 0;
   position: relative;
   display: grid;
   width: 100px;
@@ -2053,6 +2055,8 @@ select {
     conic-gradient(
       from -90deg,
       var(--gold) calc(var(--percent) * 3.6deg),
+      var(--ring-new) calc(var(--percent) * 3.6deg)
+        calc((var(--percent) + var(--percent-new)) * 3.6deg),
       rgba(159, 196, 214, 0.11) 0
     );
   box-shadow: 0 0 0 1px rgba(231, 185, 110, 0.08);
@@ -2442,6 +2446,11 @@ select {
   white-space: nowrap;
 }
 
+.filter-option .ship-svg {
+  width: 18px;
+  height: 18px;
+}
+
 .filter-option .nation-flag {
   width: 14px;
   height: 14px;
@@ -2481,6 +2490,11 @@ select {
 .filter-chip .nation-flag {
   width: 14px;
   height: 14px;
+}
+
+.filter-chip .ship-svg {
+  width: 16px;
+  height: 16px;
 }
 
 .filter-chip__label {
@@ -4324,10 +4338,10 @@ select {
         </div>
 
         <div class="collection-summary">
-          <div class="owned-ring" id="ownedRing" style="--percent: 0">
+          <div class="owned-ring" id="ownedRing" style="--percent: 0; --percent-new: 0">
             <div class="owned-ring__inner">
               <b data-live="owned-percent">0%</b>
-              <span>已勾选</span>
+              <span>已拥有</span>
             </div>
           </div>
           <div class="collection-metrics">
@@ -4346,7 +4360,6 @@ select {
             <p class="collection-metrics__note">本次抽到的船会自动从船池移除；若希望重置后仍视为已有，请同时勾选它。</p>
           </div>
           <div class="collection-actions">
-            <button class="btn btn--ghost btn--small" type="button" data-action="adopt-acquired">本次新得转为已有</button>
             <button class="btn btn--ghost btn--small" type="button" data-action="select-visible">勾选当前可抽</button>
             <button class="btn btn--ghost btn--small" type="button" data-action="clear-visible">清除当前勾选</button>
           </div>
@@ -8902,11 +8915,20 @@ select {
     return numberFormatter.format(Number(value) || 0);
   }
 
-  function ownedPercentInfo(count) {
-    const raw = DATA.meta.shipCount ? (count / DATA.meta.shipCount) * 100 : 0;
+  function collectionProgress(acquiredCount) {
+    const total = DATA.meta.shipCount || 0;
+    const owned = state.owned.size;
+    let overlap = 0;
+    for (const id of state.owned) {
+      if (state.game.isAcquired(id)) overlap += 1;
+    }
+    const fresh = Math.max(0, acquiredCount - overlap);
+    const percent = (count) => (total ? (count / total) * 100 : 0);
+    const combined = percent(owned + fresh);
     return {
-      raw,
-      label: raw > 0 && raw < 1 ? '<1%' : `${Math.round(raw)}%`,
+      owned: percent(owned),
+      added: percent(fresh),
+      label: combined > 0 && combined < 1 ? '<1%' : `${Math.round(combined)}%`,
     };
   }
 
@@ -9094,7 +9116,7 @@ select {
               option(
                 'type',
                 type,
-                `<span class="filter-option__code">${esc(String(type).toLowerCase())}</span><span class="filter-option__label">${esc(TYPE_LABELS[type] || type)}</span>`,
+                `<span class="ship-svg ship-svg--${esc(String(type).toLowerCase())}-x" aria-hidden="true"></span><span class="filter-option__label">${esc(TYPE_LABELS[type] || type)}</span>`,
                 `${String(type).toLowerCase()} ${TYPE_LABELS[type] || type}`,
                 typeCounts.get(type),
               ),
@@ -9588,8 +9610,8 @@ select {
       chips.push(`
         <button class="filter-chip" type="button"
           data-filter-chip="type" data-filter-value="${esc(type)}"
-          title="取消筛选：${esc(type)}" aria-label="取消筛选：${esc(String(type).toLowerCase())}">
-          <span class="filter-chip__label">${esc(String(type).toLowerCase())}</span>
+          title="取消筛选：${esc(TYPE_LABELS[type] || type)}" aria-label="取消筛选：${esc(TYPE_LABELS[type] || type)}">
+          <span class="ship-svg ship-svg--${esc(String(type).toLowerCase())}-x" aria-hidden="true"></span>
           <span class="filter-chip__x" aria-hidden="true">×</span>
         </button>`);
     }
@@ -9682,24 +9704,27 @@ select {
     const stats = state.game.getStats();
     const filteredAvailable = filtered.filter(canDraw).length;
     const filteredOwned = filtered.filter((ship) => state.owned.has(ship.id)).length;
-    const ownedPercent = ownedPercentInfo(state.owned.size);
+    const progress = collectionProgress(stats.shipsWon);
     const available = state.game
       .getPoolSummary()
       .reduce((sum, pool) => sum + pool.remaining, 0);
 
     setAllLive('owned', fmt(state.owned.size));
-    setAllLive('owned-percent', ownedPercent.label);
+    setAllLive('owned-percent', progress.label);
     setAllLive('available', fmt(available));
     setAllLive('acquired', fmt(stats.shipsWon));
 
     const ring = $('#ownedRing');
-    if (ring) ring.style.setProperty('--percent', String(ownedPercent.raw));
+    if (ring) {
+      ring.style.setProperty('--percent', String(progress.owned));
+      ring.style.setProperty('--percent-new', String(progress.added));
+    }
 
     const meta = $('#collectionMeta');
     if (meta) {
       const hint =
         stats.shipsWon > 0
-          ? '本次新得不会自动算作已有；重置前可点「本次新得转为已有」保留。'
+          ? '本次新得计入白色进度，重置模拟后清空；若想保留，请在列表中勾选。'
           : '勾选只代表已有，重置模拟不会清空勾选。';
       meta.innerHTML = `
         <span>显示 <b>${fmt(filtered.length)}</b> 艘</span>
@@ -9710,10 +9735,8 @@ select {
         <small>${hint}</small>`;
     }
 
-    const adoptButton = $('[data-action="adopt-acquired"]');
     const selectButton = $('[data-action="select-visible"]');
     const clearButton = $('[data-action="clear-visible"]');
-    if (adoptButton) adoptButton.disabled = stats.shipsWon === 0;
     if (selectButton) selectButton.disabled = filteredAvailable === 0;
     if (clearButton) clearButton.disabled = filteredOwned === 0;
   }
@@ -9915,17 +9938,20 @@ select {
     const summary = state.game.getPoolSummary();
     const available = summary.reduce((sum, pool) => sum + pool.remaining, 0);
     const owned = state.owned.size;
-    const ownedPercent = ownedPercentInfo(owned);
+    const progress = collectionProgress(stats.shipsWon);
 
     setAllLive('owned', fmt(owned));
-    setAllLive('owned-percent', ownedPercent.label);
+    setAllLive('owned-percent', progress.label);
     setAllLive('available', fmt(available));
     setAllLive('opened', fmt(stats.opened));
     setAllLive('spent', fmt(stats.spent));
     setAllLive('acquired', fmt(stats.shipsWon));
 
     const ring = $('#ownedRing');
-    if (ring) ring.style.setProperty('--percent', String(ownedPercent.raw));
+    if (ring) {
+      ring.style.setProperty('--percent', String(progress.owned));
+      ring.style.setProperty('--percent-new', String(progress.added));
+    }
   }
 
   function lootRowTemplate(item) {
@@ -10343,18 +10369,6 @@ select {
     showToast(`已清除当前列表中 ${fmt(rows.length)} 艘舰船的勾选。`, 'info');
   }
 
-  function adoptAcquired() {
-    const ships = state.game.getAcquiredShips();
-    for (const ship of ships) state.game.addOwned(ship.id);
-    afterOwnedMutation(null);
-    showToast(
-      ships.length
-        ? `本次新得的 ${fmt(ships.length)} 艘舰船已转为已有，重置后仍会保留。`
-        : '本次还没有抽到舰船。',
-      'info',
-    );
-  }
-
   function clearFilters() {
     state.query = '';
     state.nation = [];
@@ -10501,8 +10515,6 @@ select {
         bulkSelectVisible();
       } else if (action === 'clear-visible') {
         bulkClearVisible();
-      } else if (action === 'adopt-acquired') {
-        adoptAcquired();
       } else if (action === 'clear-filters') {
         clearFilters();
       }
