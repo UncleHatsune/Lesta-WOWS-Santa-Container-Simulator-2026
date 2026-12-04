@@ -7503,6 +7503,7 @@ select {
       "tagline": "银蓝绣袋里，装着雪女的一份轻礼。",
       "description": "雪女袋从主奖池和附赠奖池各抽取一次，附赠池有机会直接掉出雪景球。",
       "pityMisses": 46,
+      "globePityMisses": 46,
       "expectedValue": 790.38,
       "slots": [
         {
@@ -7692,6 +7693,7 @@ select {
       "tagline": "红金织袋里，装着一整支冬季舰队。",
       "description": "每袋会从主奖池和附赠奖池各抽取一次。附赠池还有机会直接掉出雪景球。",
       "pityMisses": 9,
+      "globePityMisses": 9,
       "expectedValue": 3143.78,
       "slots": [
         {
@@ -8154,6 +8156,8 @@ select {
         pityX: 0,
         pityA: 0,
         pityB: 0,
+        globePityX: 0,
+        globePityA: 0,
         value: 0,
         expectedValue: 0,
       };
@@ -8247,6 +8251,39 @@ select {
       if (boxId === 'x') return 'pityX';
       if (boxId === 'a') return 'pityA';
       return 'pityB';
+    }
+
+    function boxGlobePrize(box) {
+      for (const slot of box.slots) {
+        const prize = slot.items.find(
+          (item) => item.type === 'container' && item.boxId === 'b',
+        );
+        if (prize) return prize;
+      }
+      return null;
+    }
+
+    function globePityLimit(box) {
+      return Number.isInteger(box.globePityMisses) ? box.globePityMisses : null;
+    }
+
+    function globePityKey(boxId) {
+      if (boxId === 'x') return 'globePityX';
+      if (boxId === 'a') return 'globePityA';
+      return null;
+    }
+
+    /**
+     * The snow globe keeps its own miss counter, independent of the ship pool
+     * pity: a globe drop resets it, every other box advances it, and reaching
+     * the limit forces the globe in the next box of that type.
+     */
+    function triggeredGlobePity(box) {
+      if (!boxGlobePrize(box)) return false;
+      const key = globePityKey(box.id);
+      const limit = globePityLimit(box);
+      if (!key || limit === null) return false;
+      return counters[key] >= limit;
     }
 
     function triggeredPityPool(box) {
@@ -8423,6 +8460,12 @@ select {
             (item) => item.type === 'ship' && item.poolId === context.forceShipPoolId,
           ) || null;
       }
+      if (!prize && context.forceGlobe) {
+        prize =
+          slot.items.find(
+            (item) => item.type === 'container' && item.boxId === 'b',
+          ) || null;
+      }
       if (!prize) prize = pickWeighted(slot.items, (item) => item.chance);
       if (!prize) throw new Error(`Empty prize slot: ${box.id}/${slot.id}`);
 
@@ -8482,6 +8525,7 @@ select {
           tone: prize.tone || 'frost',
           chance: prize.chance,
           value: numberValue(target && target.expectedValue) * qty,
+          ...(context.forceGlobe ? { pityGlobe: true } : {}),
         };
       }
 
@@ -8518,6 +8562,7 @@ select {
       }
 
       const forcedPoolId = triggeredPityPool(box);
+      const forcedGlobe = triggeredGlobePity(box);
       const round = {
         seq: rounds.length + 1,
         boxId,
@@ -8526,14 +8571,14 @@ select {
         at: Date.now(),
         draws: [],
       };
+      const slotContext = {};
+      if (forcedPoolId) {
+        slotContext.forceShipPoolId = forcedPoolId;
+        slotContext.pity = true;
+      }
+      if (forcedGlobe) slotContext.forceGlobe = true;
       for (const slot of box.slots) {
-        round.draws.push(
-          resolveSlot(
-            box,
-            slot,
-            forcedPoolId ? { forceShipPoolId: forcedPoolId, pity: true } : {},
-          ),
-        );
+        round.draws.push(resolveSlot(box, slot, slotContext));
       }
       round.value = round.draws.reduce(
         (sum, draw) => sum + numberValue(draw.value),
@@ -8541,6 +8586,7 @@ select {
       );
       round.expectedValue = box.pricing ? numberValue(box.expectedValue) : 0;
       if (forcedPoolId) round.pityPoolId = forcedPoolId;
+      if (forcedGlobe) round.pityGlobe = true;
       counters.value += round.value;
       if (box.pricing) counters.expectedValue += numberValue(box.expectedValue);
 
@@ -8552,6 +8598,17 @@ select {
         const key = pityKey(boxId);
         if (hitOwnPool) counters[key] = 0;
         else counters[key] = Math.min(pityLimit(box), counters[key] + 1);
+      }
+
+      const globePrize = boxGlobePrize(box);
+      const globeKey = globePityKey(boxId);
+      const globeLimit = globePityLimit(box);
+      if (globePrize && globeKey && globeLimit !== null) {
+        const hitGlobe = round.draws.some(
+          (draw) => draw.type === 'container' && draw.key === globePrize.key,
+        );
+        if (hitGlobe) counters[globeKey] = 0;
+        else counters[globeKey] = Math.min(globeLimit, counters[globeKey] + 1);
       }
 
       rounds.push(round);
@@ -8707,6 +8764,8 @@ select {
         pityX: counters.pityX,
         pityA: counters.pityA,
         pityB: counters.pityB,
+        globePityX: counters.globePityX,
+        globePityA: counters.globePityA,
         pityLimit: Number.isInteger(data.meta.pityMisses) ? data.meta.pityMisses : 9,
         value: counters.value,
         expectedValue: counters.expectedValue,
